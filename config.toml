@@ -1,0 +1,38 @@
+# Drop monitor settings.
+# Your ntfy topic is NOT stored here. It goes in the NTFY_TOPIC secret, because
+# anyone who knows the topic name can read your alerts.
+
+# Only items whose title, brand, type or tags contain one of these words alert you.
+# Leave the list empty ([]) to be alerted about everything.
+include = ["jordan", "dunk", "yeezy", "new balance 990", "asics gel", "samba"]
+
+# Items containing any of these words are always ignored.
+exclude = ["toddler", "infant", "gift card", "sock", "t-shirt", "hoodie"]
+
+# Also alert when a sold-out item you're watching comes back in stock.
+restocks = true
+
+# Most pushes sent per check (any extra become one summary push).
+max_alerts_per_run = 8
+
+# Only used with --loop on an always-on server. 60 seconds minimum.
+interval_seconds = 120
+
+[ntfy]
+server = "https://ntfy.sh"
+
+# One [[sites]] block per store. These are Shopify stores; "url" can be the
+# whole store or one collection (e.g. .../collections/footwear) so fewer
+# products are downloaded. A site can override include/exclude/restocks.
+
+[[sites]]
+name = "Kith"
+url = "https://kith.com/collections/footwear"
+
+[[sites]]
+name = "Undefeated"
+url = "https://undefeated.com"
+
+[[sites]]
+name = "Bodega"
+url = "https://bdgastore.com"
