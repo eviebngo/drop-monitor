@@ -28,6 +28,30 @@ To check that pushes reach your phone, run this from your computer:
 NTFY_TOPIC=your-topic python3 monitor.py --test-push
 ```
 
+## Is it worth buying? (hype + resale check)
+
+After each new-drop alert, a second push follows within a minute or two:
+
+```
+🔥 COP · Air Jordan 4 "Example"
+Hype 8/10 · confidence medium
+Retail $210 → resale $290–340 (≈+$52 net)
+• Limited collab, small stock
+• Sold out in minutes at other stores
+Risk: Restock rumors could pull prices down
+```
+
+The verdict is **COP** (likely worth it), **MAYBE** (good to wear, little resale
+upside) or **SKIP** (likely sits or sells below retail). The net figure
+subtracts about 12% resale fees and $15 shipping. Claude searches the web for
+release details, buzz and current resale prices to make the call. These are
+estimates, not guarantees, and they're weakest for items with no resale data yet.
+
+Setup: create an API key at https://platform.claude.com, add it as the
+`ANTHROPIC_API_KEY` repo secret, and set a monthly spend limit in the Console.
+Each item costs about $0.05–0.25 to research and is researched at most once a
+week. Turn it off with `enabled = false` under `[research]` in `config.toml`.
+
 ## Changing what it watches
 
 Edit `config.toml`:

@@ -15,14 +15,18 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install
+        run: pip install --quiet --break-system-packages -r requirements.txt
 
       - name: Check stores
         run: python3 monitor.py
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 
       - name: Save what we've seen
         run: |

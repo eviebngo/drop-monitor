@@ -15,6 +15,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
 import os
 import random
@@ -161,6 +162,61 @@ def make_alert(kind: str, site: dict, product: dict, sizes: dict[str, str]) -> d
     return alert
 
 
+def research_item_info(site: dict, product: dict, sizes: dict[str, str]) -> dict:
+    return {
+        "title": product.get("title", ""),
+        "brand": product.get("vendor", ""),
+        "store": site["name"],
+        "price": price_of(product),
+        "sizes": describe_sizes(sizes),
+        "url": product_link(site, product),
+    }
+
+
+# ---------------------------------------------------------------- research
+
+RESEARCH_TTL_SECONDS = 7 * 24 * 3600
+
+
+def run_research(cfg: dict, found: list[tuple[dict, dict, str]], state: dict, dry_run: bool) -> None:
+    """Send a follow-up push with a hype/resale verdict for each alerted item."""
+    rcfg = cfg.get("research", {})
+    if not rcfg.get("enabled", False) or not found:
+        return
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        print("research: ANTHROPIC_API_KEY not set; skipping hype checks", file=sys.stderr)
+        return
+    import anthropic
+    import research
+
+    kinds = {"new"} | ({"restock"} if rcfg.get("restocks", False) else set())
+    cache = state.setdefault("_research", {})
+    now = time.time()
+    for key in [k for k, v in cache.items() if now - v.get("at", 0) > RESEARCH_TTL_SECONDS]:
+        del cache[key]
+
+    todo: dict[str, dict] = {}
+    for _, item, kind in found:
+        if kind in kinds:
+            todo.setdefault(" ".join(item["title"].lower().split()), item)
+    todo = dict(list(todo.items())[: int(rcfg.get("max_per_run", 5))])
+
+    client = anthropic.Anthropic(max_retries=3)
+    fresh = {k: item for k, item in todo.items() if k not in cache}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        futures = {pool.submit(research.research_item, client, item): k for k, item in fresh.items()}
+        for fut in concurrent.futures.as_completed(futures):
+            key = futures[fut]
+            try:
+                cache[key] = {"at": now, "verdict": fut.result()}
+            except Exception as e:  # research is a bonus; never block alerts on it
+                print(f"research failed for {todo[key]['title']}: {e}", file=sys.stderr)
+
+    for key, item in todo.items():
+        if key in cache:
+            send_push(cfg, research.format_push(item, cache[key]["verdict"]), dry_run)
+
+
 # ---------------------------------------------------------------- main check
 
 def load_state() -> dict:
@@ -173,7 +229,7 @@ def save_state(state: dict) -> None:
     STATE_PATH.write_text(json.dumps(state, indent=1, sort_keys=True) + "\n")
 
 
-def check_site(site: dict, cfg: dict, state: dict) -> list[dict]:
+def check_site(site: dict, cfg: dict, state: dict) -> list[tuple[dict, dict, str]]:
     include = site.get("include", cfg.get("include", []))
     exclude = site.get("exclude", cfg.get("exclude", []))
     alert_restocks = site.get("restocks", cfg.get("restocks", True))
@@ -183,7 +239,7 @@ def check_site(site: dict, cfg: dict, state: dict) -> list[dict]:
     first_run = site_state is None
     previous = {} if first_run else site_state["products"]
 
-    alerts: list[dict] = []
+    alerts: list[tuple[dict, dict, str]] = []
     current: dict[str, list[str]] = {}
     for product in products:
         if not matches(product, include, exclude):
@@ -194,9 +250,12 @@ def check_site(site: dict, cfg: dict, state: dict) -> list[dict]:
         if first_run:
             continue  # first run only records what's already there
         if pid not in previous:
-            alerts.append(make_alert("new", site, product, sizes))
+            kind = "new"
         elif alert_restocks and sizes and not previous[pid]:
-            alerts.append(make_alert("restock", site, product, sizes))
+            kind = "restock"
+        else:
+            continue
+        alerts.append((make_alert(kind, site, product, sizes), research_item_info(site, product, sizes), kind))
 
     # Keep products that fell off the feed page so they don't look "new" later.
     merged = {**previous, **current}
@@ -209,16 +268,17 @@ def check_site(site: dict, cfg: dict, state: dict) -> list[dict]:
 def run_once(cfg: dict, dry_run: bool) -> None:
     state = load_state()
     before = json.dumps(state, sort_keys=True)
-    all_alerts: list[dict] = []
+    found: list[tuple[dict, dict, str]] = []
     for site in cfg.get("sites", []):
         try:
-            all_alerts.extend(check_site(site, cfg, state))
+            found.extend(check_site(site, cfg, state))
         except SiteBlocked as e:
             print(f"{site['name']}: site refused the request ({e}); skipping it", file=sys.stderr)
         except Exception as e:  # one bad site shouldn't stop the others
             print(f"{site['name']}: error: {e}", file=sys.stderr)
         time.sleep(random.uniform(0.5, 1.5))
 
+    all_alerts = [alert for alert, _, _ in found]
     max_alerts = int(cfg.get("max_alerts_per_run", 8))
     for alert in all_alerts[:max_alerts]:
         send_push(cfg, alert, dry_run)
@@ -229,6 +289,9 @@ def run_once(cfg: dict, dry_run: bool) -> None:
             "click": cfg["sites"][0]["url"],
             "priority": 3,
         }, dry_run)
+
+    # Instant alerts are out; now the slower hype/resale research.
+    run_research(cfg, found[:max_alerts], state, dry_run)
 
     if json.dumps(state, sort_keys=True) != before:
         save_state(state)

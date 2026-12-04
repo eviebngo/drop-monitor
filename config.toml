@@ -36,3 +36,12 @@ url = "https://undefeated.com"
 [[sites]]
 name = "Bodega"
 url = "https://bdgastore.com"
+
+# Hype + resale check: after each new-drop alert, a second push says whether
+# it's worth buying and the estimated resale range. Uses Claude with web
+# search (needs the ANTHROPIC_API_KEY secret; ~$0.05-0.25 per item, each
+# product researched once a week at most).
+[research]
+enabled = true
+restocks = false     # also research restocks
+max_per_run = 5      # most items researched per check
